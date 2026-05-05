@@ -114,7 +114,6 @@ You write .tf files
 ├── terraform.tfvars.example   # Template for your local (gitignored) variable values
 ├── images/                    # Source OS images (downloaded manually, gitignored)
 ├── pools/                     # Runtime disks managed by libvirt (gitignored)
-├── disks/                     # Optional extra disks (gitignored)
 └── modules/
     └── kvm-vm/                # Reusable module: one complete VM definition
         ├── main.tf
