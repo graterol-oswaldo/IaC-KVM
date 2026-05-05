@@ -1,0 +1,16 @@
+# Copy this file to terraform.tfvars and fill in your values.
+# terraform.tfvars is excluded by .gitignore — never commit it.
+
+# Required: paste the output of: cat ~/.ssh/id_ed25519.pub
+ssh_authorized_key = "ssh-ed25519 AAAA..."
+
+# Optional: override defaults
+# vm_name      = "lab-vm-01"
+# vm_memory    = 2048
+# vm_vcpu      = 2
+# vm_disk_bytes = 21474836480
+# network_name  = "kvm-lab"
+# network_cidr  = "192.168.200.0/24"
+# pool_path     = "/var/lib/libvirt/kvm-lab/pools"
+# base_image_path = "./images/Rocky-8-GenericCloud-Base.latest.x86_64.qcow2"
+# libvirt_uri   = "qemu:///system"

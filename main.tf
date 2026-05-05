@@ -8,72 +8,86 @@ terraform {
 }
 
 provider "libvirt" {
-  uri = "qemu:///system" # Change to qemu+ssh://user@host/system for remote
+  uri = var.libvirt_uri
 }
 
-# 1. Storage Pool (where disks will live)
-resource "libvirt_pool" "rockylinux_pool" {
-  name = "rockylinux-pool"
-  type = "dir"
-  
-  target {
-    path = "/var/lib/libvirt/kvm-lab/pools"
+# Dedicated virtual network for this lab (avoids sharing the libvirt "default" NAT)
+resource "libvirt_network" "lab_net" {
+  name      = var.network_name
+  mode      = "nat"
+  domain    = "${var.network_name}.local"
+  addresses = [var.network_cidr]
+  autostart = true
+
+  dhcp {
+    enabled = true
+  }
+
+  dns {
+    enabled = true
   }
 }
 
-# 2. The rockylinux ISO (The Installation Media)
-resource "libvirt_volume" "rockylinux_iso" {
-  name   = "Rocky-8.10-x86_64-minimal.iso"
-  pool   = libvirt_pool.rockylinux_pool.name
-  source = "./isos/Rocky-8.10-x86_64-minimal.iso" # Path to ISO on the KVM host
-  format = "raw"
+# Storage pool where all disk images live
+resource "libvirt_pool" "lab_pool" {
+  name = "lab-pool"
+  type = "dir"
+
+  target {
+    path = var.pool_path
+  }
 }
 
-# 3. The Target Disk (20GB Volume where OS will be installed)
-resource "libvirt_volume" "rockylinux_main_disk" {
-  name   = "rockylinux-8-vm-disk.qcow2"
-  pool   = libvirt_pool.rockylinux_pool.name
-  size   = 21474836480 # 20GB in bytes
+# Read-only backing image (copy-on-write base)
+resource "libvirt_volume" "base_image" {
+  name   = basename(var.base_image_path)
+  pool   = libvirt_pool.lab_pool.name
+  source = var.base_image_path
   format = "qcow2"
 }
 
-# 4. Cloud-Init ISO (for automated configuration)
-resource "libvirt_cloudinit_disk" "commoninit" {
-  name      = "rockylinux-cloudinit.iso"
-  pool      = libvirt_pool.rockylinux_pool.name
-  user_data = file("${path.module}/cloud-init.yml")
+# Writable OS disk, thin-provisioned from the backing image
+resource "libvirt_volume" "main_disk" {
+  name           = "${var.vm_name}-disk.qcow2"
+  base_volume_id = libvirt_volume.base_image.id
+  pool           = libvirt_pool.lab_pool.name
+  size           = var.vm_disk_bytes
+  format         = "qcow2"
+}
+
+# Cloud-init ISO (SSH key injected at plan time, never stored in tracked files)
+resource "libvirt_cloudinit_disk" "init" {
+  name = "${var.vm_name}-cloudinit.iso"
+  pool = libvirt_pool.lab_pool.name
+
+  user_data = templatefile("${path.module}/cloud-init.yml.tpl", {
+    ssh_key = var.ssh_authorized_key
+  })
+
   meta_data = templatefile("${path.module}/cloud-init-meta.yml", {
-    hostname = "rockylinux-8-server"
+    hostname = var.vm_hostname
   })
 }
 
-# 5. The Virtual Machine (Domain)
-resource "libvirt_domain" "rockylinux_vm" {
-  name   = "rockylinux-8-server"
-  memory = "2048"
-  vcpu   = 2
+# Virtual machine domain
+resource "libvirt_domain" "lab_vm" {
+  name   = var.vm_name
+  memory = var.vm_memory
+  vcpu   = var.vm_vcpu
 
   network_interface {
-    network_name   = "default" # Use a bridge or NAT network existing in libvirt
+    network_id     = libvirt_network.lab_net.id
     wait_for_lease = true
   }
 
-  # Cloud-init configuration
-  cloudinit = libvirt_cloudinit_disk.commoninit.id
+  cloudinit = libvirt_cloudinit_disk.init.id
 
-  # The Main Disk
   disk {
-    volume_id = libvirt_volume.rockylinux_main_disk.id
+    volume_id = libvirt_volume.main_disk.id
   }
 
-  # The ISO Image as a CD-ROM
-  disk {
-    volume_id = libvirt_volume.rockylinux_iso.id
-  }
-
-  # Boot configuration: prioritize the CD-ROM for the first run
   boot_device {
-    dev = ["hd", "cdrom"]
+    dev = ["hd"]
   }
 
   console {
@@ -82,6 +96,9 @@ resource "libvirt_domain" "rockylinux_vm" {
     target_type = "serial"
   }
 
+  # VNC password is not supported by the dmacvicar/libvirt provider.
+  # Protect VNC by firewalling the host port (5900+) or removing this block
+  # and using `virsh console` exclusively.
   graphics {
     type        = "vnc"
     listen_type = "address"

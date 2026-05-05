@@ -33,6 +33,6 @@ terraform.rc
 .vscode/
 
 # Disk and ISO images
-isos/
+images/
 pools/
 disks/

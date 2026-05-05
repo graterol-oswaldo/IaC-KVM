@@ -1,117 +1,137 @@
-# Rocky Linux VM with Terraform
+# KVM Lab — Linux VM on KVM with Terraform
 
-## Important Notes
+Terraform project that provisions a Linux cloud VM on a local KVM/libvirt hypervisor. Cloud-init handles first-boot configuration automatically. The defaults use Rocky Linux 8 but any cloud qcow2 image works.
 
-**Current Setup:** This configuration uses the Rocky Linux 8.10 minimal ISO, which requires **manual installation** through the console. Cloud-init will only work AFTER you complete the OS installation.
+## Prerequisites
 
-### For Fully Automated Setup (Recommended)
-
-Download a Rocky Linux cloud image instead:
+- KVM/libvirt installed and running (`systemctl status libvirtd`)
+- Terraform >= 1.0
+- A Linux cloud image (qcow2) placed in `images/`. Example using Rocky Linux 8:
 
 ```bash
-cd isos/
+cd images/
 wget https://download.rockylinux.org/pub/rocky/8/images/x86_64/Rocky-8-GenericCloud-Base.latest.x86_64.qcow2
 cd ..
 ```
 
-Then update `main.tf` to use the cloud image instead of the ISO:
+## Quick start
+
+```bash
+# 1. Copy the example vars file and fill in your values
+cp terraform.tfvars.example terraform.tfvars
+$EDITOR terraform.tfvars
+
+# 2. Initialise providers
+make init   # or: terraform init
+
+# 3. Preview and apply
+make plan   # or: terraform plan
+make apply  # or: terraform apply  (also tightens state file permissions)
+
+# 4. Connect
+make ssh    # or: ssh rocky@$(terraform output -raw vm_ip)
+```
+
+## Variables
+
+All tunable values live in [variables.tf](variables.tf). The only **required** variable (no default) is `ssh_authorized_key`.
+
+Supply it via:
+
+```bash
+# Option A — environment variable (recommended, never touches disk)
+export TF_VAR_ssh_authorized_key="$(cat ~/.ssh/id_ed25519.pub)"
+terraform apply
+
+# Option B — terraform.tfvars (already in .gitignore)
+echo 'ssh_authorized_key = "ssh-ed25519 AAAA..."' >> terraform.tfvars
+```
+
+| Variable | Default | Description |
+|---|---|---|
+| `vm_name` | `lab-vm-01` | libvirt domain name |
+| `vm_hostname` | `lab-vm-01` | Hostname inside guest |
+| `vm_memory` | `2048` | RAM in MB |
+| `vm_vcpu` | `2` | vCPU count |
+| `vm_disk_bytes` | `21474836480` | Disk size (20 GiB) |
+| `pool_path` | `/var/lib/libvirt/kvm-lab/pools` | Host path for storage pool |
+| `base_image_path` | `./images/Rocky-8-GenericCloud...` | Path to cloud qcow2 |
+| `libvirt_uri` | `qemu:///system` | libvirt URI |
+| `network_name` | `kvm-lab` | Dedicated NAT network name |
+| `network_cidr` | `192.168.200.0/24` | Network address range |
+| `ssh_authorized_key` | **(required)** | SSH public key for the default user |
+
+## Multi-VM usage
+
+The `modules/kvm-vm/` module can be called multiple times to spin up additional nodes:
 
 ```hcl
-# Replace the ISO and main disk resources with:
-resource "libvirt_volume" "rockylinux_base" {
-  name   = "Rocky-8-GenericCloud-Base.latest.x86_64.qcow2"
-  pool   = libvirt_pool.rockylinux_pool.name
-  source = "./isos/Rocky-8-GenericCloud-Base.latest.x86_64.qcow2"
-  format = "qcow2"
+module "lab_nodes" {
+  for_each = toset(["node-01", "node-02", "node-03"])
+  source   = "./modules/kvm-vm"
+
+  vm_name                  = each.key
+  vm_hostname              = each.key
+  pool_name                = libvirt_pool.lab_pool.name
+  base_volume_id           = libvirt_volume.base_image.id
+  network_id               = libvirt_network.lab_net.id
+  ssh_authorized_key       = var.ssh_authorized_key
+  cloud_init_template      = "${path.module}/cloud-init.yml.tpl"
+  cloud_init_meta_template = "${path.module}/cloud-init-meta.yml"
 }
-
-resource "libvirt_volume" "rockylinux_main_disk" {
-  name           = "rockylinux-8-vm-disk.qcow2"
-  base_volume_id = libvirt_volume.rockylinux_base.id
-  pool           = libvirt_pool.rockylinux_pool.name
-  size           = 21474836480 # 20GB
-  format         = "qcow2"
-}
-
-# Remove the ISO disk from the VM configuration
 ```
 
-## Usage with Current ISO Setup
+## Security notes
 
-### 1. Initialize Terraform
-```bash
-terraform init
-```
+- SSH password auth is disabled; key-only access enforced via cloud-init.
+- Root login is disabled (`disable_root: true`).
+- The default user requires a password for sudo (principle of least privilege).
+- SSH keys are passed as Terraform variables — never committed to the repository.
+- State files are mode `0600` after every `make apply`.
+- Pre-commit hooks (`make scan` or `pre-commit run --all-files`) run gitleaks and tfsec.
+- VNC is not password-protected at the provider level; firewall ports 5900–5999 on the KVM host.
 
-### 2. Plan and Apply
-```bash
-terraform plan
-terraform apply
-```
+## VM Specifications (defaults)
 
-### 3. Manual Installation Required
-Since you're using the minimal ISO, you need to:
+| Property | Value |
+|---|---|
+| OS | Rocky Linux 8 (GenericCloud) |
+| Memory | 2048 MB |
+| vCPU | 2 |
+| Disk | 20 GiB (qcow2 CoW) |
+| Network | Dedicated NAT `192.168.200.0/24` |
 
-1. Connect to the VM console:
-```bash
-virsh console rockylinux-8-server
-# Or use virt-manager GUI
-virt-manager
-```
+## Makefile targets
 
-2. Complete the Rocky Linux installation through the console
-3. After installation, the cloud-init will configure SSH access on first boot
-
-### 4. Connect via SSH
-After installation and first boot:
-```bash
-# Get the IP address
-terraform output vm_ip
-
-# SSH into the VM
-ssh rocky@<VM_IP>
-# Or use the command from output
-terraform output ssh_command
-```
-
-## SSH Configuration
-
-- **User:** rocky
-- **Authentication:** SSH key only (password disabled)
-- **Public Key:** `/home/ograterol/.ssh/id_ed25519_github_ograterol-vlg.pub`
-- **Sudo:** Passwordless sudo enabled
-
-## VM Specifications
-
-- **OS:** Rocky Linux 8.10
-- **Memory:** 2048 MB
-- **vCPU:** 2
-- **Disk:** 20 GB
-- **Network:** NAT (default libvirt network)
+| Target | Description |
+|---|---|
+| `make init` | `terraform init` |
+| `make plan` | `terraform plan` |
+| `make apply` | `terraform apply` + secure state files |
+| `make destroy` | `terraform destroy` |
+| `make ssh` | SSH into the VM |
+| `make console` | `virsh console` serial access |
+| `make state-secure` | `chmod 600` on state files |
+| `make scan` | Run tfsec + gitleaks |
 
 ## Cleanup
 
 ```bash
-terraform destroy
+make destroy
 ```
 
 ## Troubleshooting
 
-### VM not getting IP address
 ```bash
+# VM not getting an IP
 virsh net-list
-virsh net-start default
-virsh net-autostart default
-```
+virsh net-start kvm-lab
+virsh net-autostart kvm-lab
 
-### Check VM status
-```bash
+# Check VM status
 virsh list --all
-virsh dominfo rockylinux-8-server
-```
+virsh dominfo lab-vm-01
 
-### View VM console
-```bash
-virsh console rockylinux-8-server
-# Press Ctrl+] to exit
+# Serial console (Ctrl+] to exit)
+make console
 ```
