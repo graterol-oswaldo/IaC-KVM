@@ -1,13 +1,7 @@
-variable "vm_name" {
-  description = "Name of the virtual machine and libvirt domain"
-  type        = string
-  default     = "lab-vm-01"
-}
-
-variable "vm_hostname" {
-  description = "Hostname set inside the guest via cloud-init"
-  type        = string
-  default     = "lab-vm-01"
+variable "vm_names" {
+  description = "Names of the virtual machines and libvirt domains to create"
+  type        = list(string)
+  default     = ["lab-vm-01", "lab-vm-02"]
 }
 
 variable "vm_memory" {

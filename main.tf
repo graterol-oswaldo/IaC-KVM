@@ -46,62 +46,19 @@ resource "libvirt_volume" "base_image" {
   format = "qcow2"
 }
 
-# Writable OS disk, thin-provisioned from the backing image
-resource "libvirt_volume" "main_disk" {
-  name           = "${var.vm_name}-disk.qcow2"
-  base_volume_id = libvirt_volume.base_image.id
-  pool           = libvirt_pool.lab_pool.name
-  size           = var.vm_disk_bytes
-  format         = "qcow2"
-}
+module "lab_nodes" {
+  for_each = toset(var.vm_names)
+  source   = "./modules/kvm-vm"
 
-# Cloud-init ISO (SSH key injected at plan time, never stored in tracked files)
-resource "libvirt_cloudinit_disk" "init" {
-  name = "${var.vm_name}-cloudinit.iso"
-  pool = libvirt_pool.lab_pool.name
-
-  user_data = templatefile("${path.module}/cloud-init.yml.tpl", {
-    ssh_key = var.ssh_authorized_key
-  })
-
-  meta_data = templatefile("${path.module}/cloud-init-meta.yml", {
-    hostname = var.vm_hostname
-  })
-}
-
-# Virtual machine domain
-resource "libvirt_domain" "lab_vm" {
-  name   = var.vm_name
-  memory = var.vm_memory
-  vcpu   = var.vm_vcpu
-
-  network_interface {
-    network_id     = libvirt_network.lab_net.id
-    wait_for_lease = true
-  }
-
-  cloudinit = libvirt_cloudinit_disk.init.id
-
-  disk {
-    volume_id = libvirt_volume.main_disk.id
-  }
-
-  boot_device {
-    dev = ["hd"]
-  }
-
-  console {
-    type        = "pty"
-    target_port = "0"
-    target_type = "serial"
-  }
-
-  # VNC password is not supported by the dmacvicar/libvirt provider.
-  # Protect VNC by firewalling the host port (5900+) or removing this block
-  # and using `virsh console` exclusively.
-  graphics {
-    type        = "vnc"
-    listen_type = "address"
-    autoport    = true
-  }
+  vm_name                  = each.key
+  vm_hostname              = each.key
+  vm_memory                = var.vm_memory
+  vm_vcpu                  = var.vm_vcpu
+  vm_disk_bytes            = var.vm_disk_bytes
+  pool_name                = libvirt_pool.lab_pool.name
+  base_volume_id           = libvirt_volume.base_image.id
+  network_id               = libvirt_network.lab_net.id
+  ssh_authorized_key       = var.ssh_authorized_key
+  cloud_init_template      = "${path.module}/cloud-init.yml.tpl"
+  cloud_init_meta_template = "${path.module}/cloud-init-meta.yml"
 }

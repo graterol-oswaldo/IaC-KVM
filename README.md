@@ -1,6 +1,6 @@
-# KVM Lab — Linux VM on KVM with Terraform
+# KVM Lab — Linux VMs on KVM with Terraform
 
-Terraform project that provisions a Linux cloud VM on a local KVM/libvirt hypervisor. Cloud-init handles first-boot configuration automatically. The defaults use Rocky Linux 8 but any cloud qcow2 image works.
+Terraform project that provisions Linux cloud VMs on a local KVM/libvirt hypervisor. Cloud-init handles first-boot configuration automatically. The defaults use Rocky Linux 8 but any cloud qcow2 image works.
 
 ## Prerequisites
 
@@ -28,8 +28,12 @@ make init   # or: terraform init
 make plan   # or: terraform plan
 make apply  # or: terraform apply  (also tightens state file permissions)
 
-# 4. Connect
+# 4. Connect to the primary VM
 make ssh    # or: ssh rocky@$(terraform output -raw vm_ip)
+
+# List every VM IP or SSH command
+terraform output vm_ips
+terraform output ssh_commands
 ```
 
 ## Variables
@@ -49,8 +53,7 @@ echo 'ssh_authorized_key = "ssh-ed25519 AAAA..."' >> terraform.tfvars
 
 | Variable | Default | Description |
 |---|---|---|
-| `vm_name` | `lab-vm-01` | libvirt domain name |
-| `vm_hostname` | `lab-vm-01` | Hostname inside guest |
+| `vm_names` | `lab-vm-01`, `lab-vm-02` | VM names to create; hostnames match the names |
 | `vm_memory` | `2048` | RAM in MB |
 | `vm_vcpu` | `2` | vCPU count |
 | `vm_disk_bytes` | `21474836480` | Disk size (20 GiB) |
@@ -63,15 +66,18 @@ echo 'ssh_authorized_key = "ssh-ed25519 AAAA..."' >> terraform.tfvars
 
 ## Multi-VM usage
 
-The `modules/kvm-vm/` module can be called multiple times to spin up additional nodes:
+The root module now creates one `modules/kvm-vm/` instance per entry in `var.vm_names`:
 
 ```hcl
 module "lab_nodes" {
-  for_each = toset(["node-01", "node-02", "node-03"])
+  for_each = toset(var.vm_names)
   source   = "./modules/kvm-vm"
 
   vm_name                  = each.key
   vm_hostname              = each.key
+  vm_memory                = var.vm_memory
+  vm_vcpu                  = var.vm_vcpu
+  vm_disk_bytes            = var.vm_disk_bytes
   pool_name                = libvirt_pool.lab_pool.name
   base_volume_id           = libvirt_volume.base_image.id
   network_id               = libvirt_network.lab_net.id
@@ -80,6 +86,8 @@ module "lab_nodes" {
   cloud_init_meta_template = "${path.module}/cloud-init-meta.yml"
 }
 ```
+
+The compatibility outputs `vm_name`, `vm_ip`, and `ssh_command` still point to the first VM in sorted order, while `vm_names`, `vm_ips`, and `ssh_commands` expose the full multi-VM set.
 
 ## Security notes
 

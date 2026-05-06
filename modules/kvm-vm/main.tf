@@ -1,3 +1,11 @@
+terraform {
+  required_providers {
+    libvirt = {
+      source = "dmacvicar/libvirt"
+    }
+  }
+}
+
 resource "libvirt_volume" "main_disk" {
   name           = "${var.vm_name}-disk.qcow2"
   base_volume_id = var.base_volume_id
