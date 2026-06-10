@@ -55,6 +55,17 @@ resource "libvirt_volume" "main_disk" {
   format         = "qcow2"
 }
 
+# Writable additional data disks
+resource "libvirt_volume" "additional_disks" {
+  for_each = { for idx, disk in var.additional_disks : idx => disk }
+
+  name    = "${var.vm_name}-${each.value.name}.qcow2"
+  pool    = libvirt_pool.lab_pool.name
+  size    = each.value.size
+  format  = "qcow2" 
+}
+
+
 # Cloud-init ISO (SSH key injected at plan time, never stored in tracked files)
 resource "libvirt_cloudinit_disk" "init" {
   name = "${var.vm_name}-cloudinit.iso"
@@ -84,6 +95,14 @@ resource "libvirt_domain" "lab_vm" {
 
   disk {
     volume_id = libvirt_volume.main_disk.id
+  }
+
+  # Additional data disks
+  dynamic "disk" {
+    for_each = libvirt_volume.additional_disks
+    content {
+      volume_id = disk.value.id
+    }
   }
 
   boot_device {

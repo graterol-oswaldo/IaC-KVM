@@ -64,5 +64,14 @@ variable "ssh_authorized_key" {
   sensitive   = true
 }
 
+variable "additional_disks" {
+  description = "List od additional data disks to attach to the VM"
+  type = list(object({
+    name = string
+    size = number    # Size in bytes
+  }))
+  default = []
+}
+
 # Note: the dmacvicar/libvirt provider does not support VNC passwords via Terraform.
 # Secure VNC by firewalling the KVM host's VNC port range (5900–5999) at the OS level.
