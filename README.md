@@ -1,6 +1,6 @@
 # KVM Lab — Linux VM on KVM with Terraform
 
-Terraform project that provisions a Linux cloud VM on a local KVM/libvirt hypervisor. Cloud-init handles first-boot configuration automatically. The defaults use Rocky Linux 8 but any cloud qcow2 image works.
+Terraform project that provisions one or more Linux cloud VMs on a local KVM/libvirt hypervisor, each with an optional set of extra data disks. Cloud-init handles first-boot configuration automatically. The defaults use Rocky Linux 8 but any cloud qcow2 image works.
 
 ## Prerequisites
 
@@ -28,7 +28,7 @@ make init   # or: terraform init
 make plan   # or: terraform plan
 make apply  # or: terraform apply  (also tightens state file permissions)
 
-# 4. Connect
+# 4. Connect (vm_ip/ssh_command are the primary/first node; see vm_ips/ssh_commands for all nodes)
 make ssh    # or: ssh rocky@$(terraform output -raw vm_ip)
 ```
 
@@ -49,11 +49,7 @@ echo 'ssh_authorized_key = "ssh-ed25519 AAAA..."' >> terraform.tfvars
 
 | Variable | Default | Description |
 |---|---|---|
-| `vm_name` | `lab-vm-01` | libvirt domain name |
-| `vm_hostname` | `lab-vm-01` | Hostname inside guest |
-| `vm_memory` | `2048` | RAM in MB |
-| `vm_vcpu` | `2` | vCPU count |
-| `vm_disk_bytes` | `21474836480` | Disk size (20 GiB) |
+| `vms` | `[{ name = "lab-vm-01" }]` | List of VM specs — see below |
 | `pool_path` | `/var/lib/libvirt/kvm-lab/pools` | Host path for storage pool |
 | `base_image_path` | `./images/Rocky-8-GenericCloud...` | Path to cloud qcow2 |
 | `libvirt_uri` | `qemu:///system` | libvirt URI |
@@ -61,25 +57,49 @@ echo 'ssh_authorized_key = "ssh-ed25519 AAAA..."' >> terraform.tfvars
 | `network_cidr` | `192.168.200.0/24` | Network address range |
 | `ssh_authorized_key` | **(required)** | SSH public key for the default user |
 
-## Multi-VM usage
+### `vms` — single-VM, multi-VM, and multi-disk are all the same input
 
-The `modules/kvm-vm/` module can be called multiple times to spin up additional nodes:
+Every VM in the lab, from one node with one disk up to a full multi-node lab with per-node extra disks, is described by a single `vms` list. Each entry:
+
+| Field | Default | Description |
+|---|---|---|
+| `name` | **(required)** | libvirt domain name |
+| `hostname` | `name` | Hostname inside guest |
+| `memory` | `2048` | RAM in MB |
+| `vcpu` | `2` | vCPU count |
+| `disk_bytes` | `21474836480` | Main OS disk size (20 GiB) |
+| `additional_disks` | `[]` | List of `{ name, size }` extra writable disks |
 
 ```hcl
-module "lab_nodes" {
-  for_each = toset(["node-01", "node-02", "node-03"])
-  source   = "./modules/kvm-vm"
+# Single VM, single disk (the default)
+vms = [
+  { name = "lab-vm-01" }
+]
 
-  vm_name                  = each.key
-  vm_hostname              = each.key
-  pool_name                = libvirt_pool.lab_pool.name
-  base_volume_id           = libvirt_volume.base_image.id
-  network_id               = libvirt_network.lab_net.id
-  ssh_authorized_key       = var.ssh_authorized_key
-  cloud_init_template      = "${path.module}/cloud-init.yml.tpl"
-  cloud_init_meta_template = "${path.module}/cloud-init-meta.yml"
-}
+# Single VM, multiple disks
+vms = [
+  {
+    name = "lab-vm-01"
+    additional_disks = [
+      { name = "data1", size = 10737418240 }, # 10 GiB
+      { name = "data2", size = 53687091200 }, # 50 GiB
+    ]
+  }
+]
+
+# Multi-VM lab, each node with its own overrides and disks
+vms = [
+  { name = "lab-vm-01" },
+  {
+    name              = "lab-vm-02"
+    memory            = 4096
+    vcpu              = 4
+    additional_disks  = [{ name = "data1", size = 10737418240 }]
+  },
+]
 ```
+
+Internally, `main.tf` fans this list out via `for_each` into one `modules/kvm-vm` instance per node — the same module handles both single- and multi-VM labs, so there's no separate code path to keep in sync. Extra disks attach as additional virtio devices (`/dev/vdb`, `/dev/vdc`, …); cloud-init does not currently partition/format/mount them automatically, so that still needs to be done inside the guest after boot.
 
 ## Security notes
 

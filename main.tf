@@ -46,81 +46,21 @@ resource "libvirt_volume" "base_image" {
   format = "qcow2"
 }
 
-# Writable OS disk, thin-provisioned from the backing image
-resource "libvirt_volume" "main_disk" {
-  name           = "${var.vm_name}-disk.qcow2"
-  base_volume_id = libvirt_volume.base_image.id
-  pool           = libvirt_pool.lab_pool.name
-  size           = var.vm_disk_bytes
-  format         = "qcow2"
-}
+# One or more VM nodes for this lab (single-VM and multi-VM are the same code path)
+module "lab_nodes" {
+  for_each = { for vm in var.vms : vm.name => vm }
+  source   = "./modules/kvm-vm"
 
-# Writable additional data disks
-resource "libvirt_volume" "additional_disks" {
-  for_each = { for idx, disk in var.additional_disks : idx => disk }
-
-  name    = "${var.vm_name}-${each.value.name}.qcow2"
-  pool    = libvirt_pool.lab_pool.name
-  size    = each.value.size
-  format  = "qcow2" 
-}
-
-
-# Cloud-init ISO (SSH key injected at plan time, never stored in tracked files)
-resource "libvirt_cloudinit_disk" "init" {
-  name = "${var.vm_name}-cloudinit.iso"
-  pool = libvirt_pool.lab_pool.name
-
-  user_data = templatefile("${path.module}/cloud-init.yml.tpl", {
-    ssh_key = var.ssh_authorized_key
-  })
-
-  meta_data = templatefile("${path.module}/cloud-init-meta.yml", {
-    hostname = var.vm_hostname
-  })
-}
-
-# Virtual machine domain
-resource "libvirt_domain" "lab_vm" {
-  name   = var.vm_name
-  memory = var.vm_memory
-  vcpu   = var.vm_vcpu
-
-  network_interface {
-    network_id     = libvirt_network.lab_net.id
-    wait_for_lease = true
-  }
-
-  cloudinit = libvirt_cloudinit_disk.init.id
-
-  disk {
-    volume_id = libvirt_volume.main_disk.id
-  }
-
-  # Additional data disks
-  dynamic "disk" {
-    for_each = libvirt_volume.additional_disks
-    content {
-      volume_id = disk.value.id
-    }
-  }
-
-  boot_device {
-    dev = ["hd"]
-  }
-
-  console {
-    type        = "pty"
-    target_port = "0"
-    target_type = "serial"
-  }
-
-  # VNC password is not supported by the dmacvicar/libvirt provider.
-  # Protect VNC by firewalling the host port (5900+) or removing this block
-  # and using `virsh console` exclusively.
-  graphics {
-    type        = "vnc"
-    listen_type = "address"
-    autoport    = true
-  }
+  vm_name                  = each.value.name
+  vm_hostname              = coalesce(each.value.hostname, each.value.name)
+  vm_memory                = each.value.memory
+  vm_vcpu                  = each.value.vcpu
+  vm_disk_bytes            = each.value.disk_bytes
+  additional_disks         = each.value.additional_disks
+  pool_name                = libvirt_pool.lab_pool.name
+  base_volume_id           = libvirt_volume.base_image.id
+  network_id               = libvirt_network.lab_net.id
+  ssh_authorized_key       = var.ssh_authorized_key
+  cloud_init_template      = "${path.module}/cloud-init.yml.tpl"
+  cloud_init_meta_template = "${path.module}/cloud-init-meta.yml"
 }

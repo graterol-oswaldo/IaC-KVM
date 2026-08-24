@@ -1,31 +1,21 @@
-variable "vm_name" {
-  description = "Name of the virtual machine and libvirt domain"
-  type        = string
-  default     = "lab-vm-01"
-}
-
-variable "vm_hostname" {
-  description = "Hostname set inside the guest via cloud-init"
-  type        = string
-  default     = "lab-vm-01"
-}
-
-variable "vm_memory" {
-  description = "RAM allocated to the VM in MB"
-  type        = number
-  default     = 2048
-}
-
-variable "vm_vcpu" {
-  description = "Number of virtual CPUs"
-  type        = number
-  default     = 2
-}
-
-variable "vm_disk_bytes" {
-  description = "Main OS disk size in bytes (default 20 GiB)"
-  type        = number
-  default     = 21474836480
+variable "vms" {
+  description = "List of VMs to provision. One entry deploys a single-VM lab; multiple entries fan out to a multi-VM lab. Each entry may declare its own additional_disks."
+  type = list(object({
+    name       = string
+    hostname   = optional(string)
+    memory     = optional(number, 2048)
+    vcpu       = optional(number, 2)
+    disk_bytes = optional(number, 21474836480) # 20 GiB
+    additional_disks = optional(list(object({
+      name = string
+      size = number # Size in bytes
+    })), [])
+  }))
+  default = [
+    {
+      name = "lab-vm-01"
+    }
+  ]
 }
 
 variable "pool_path" {
@@ -62,15 +52,6 @@ variable "ssh_authorized_key" {
   description = "SSH public key injected into the guest via cloud-init. Supply via TF_VAR_ssh_authorized_key or terraform.tfvars."
   type        = string
   sensitive   = true
-}
-
-variable "additional_disks" {
-  description = "List od additional data disks to attach to the VM"
-  type = list(object({
-    name = string
-    size = number    # Size in bytes
-  }))
-  default = []
 }
 
 # Note: the dmacvicar/libvirt provider does not support VNC passwords via Terraform.
