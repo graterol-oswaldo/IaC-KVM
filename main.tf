@@ -46,15 +46,17 @@ resource "libvirt_volume" "base_image" {
   format = "qcow2"
 }
 
+# One or more VM nodes for this lab (single-VM and multi-VM are the same code path)
 module "lab_nodes" {
-  for_each = toset(var.vm_names)
+  for_each = { for vm in var.vms : vm.name => vm }
   source   = "./modules/kvm-vm"
 
-  vm_name                  = each.key
-  vm_hostname              = each.key
-  vm_memory                = var.vm_memory
-  vm_vcpu                  = var.vm_vcpu
-  vm_disk_bytes            = var.vm_disk_bytes
+  vm_name                  = each.value.name
+  vm_hostname              = coalesce(each.value.hostname, each.value.name)
+  vm_memory                = each.value.memory
+  vm_vcpu                  = each.value.vcpu
+  vm_disk_bytes            = each.value.disk_bytes
+  additional_disks         = each.value.additional_disks
   pool_name                = libvirt_pool.lab_pool.name
   base_volume_id           = libvirt_volume.base_image.id
   network_id               = libvirt_network.lab_net.id

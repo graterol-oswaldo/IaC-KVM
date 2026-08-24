@@ -3,7 +3,7 @@ locals {
 }
 
 output "vm_name" {
-  description = "Primary VM name for single-node compatibility helpers"
+  description = "Primary VM name (first node, alphabetically) for single-node compatibility helpers"
   value       = local.primary_vm_name
 }
 
@@ -18,10 +18,12 @@ output "ssh_command" {
 }
 
 output "vm_names" {
-  value = keys(module.lab_nodes)
+  description = "Names of all provisioned VMs"
+  value       = keys(module.lab_nodes)
 }
 
 output "vm_ips" {
+  description = "Map of VM name to IP address"
   value = {
     for name, node in module.lab_nodes :
     name => node.vm_ip
@@ -29,6 +31,7 @@ output "vm_ips" {
 }
 
 output "ssh_commands" {
+  description = "Map of VM name to SSH command"
   value = {
     for name, node in module.lab_nodes :
     name => node.ssh_command

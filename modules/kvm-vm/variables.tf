@@ -56,3 +56,12 @@ variable "cloud_init_meta_template" {
   description = "Path to the cloud-init meta-data template file"
   type        = string
 }
+
+variable "additional_disks" {
+  description = "List of additional writable data disks to attach to the VM"
+  type = list(object({
+    name = string
+    size = number # Size in bytes
+  }))
+  default = []
+}

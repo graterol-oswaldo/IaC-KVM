@@ -14,6 +14,15 @@ resource "libvirt_volume" "main_disk" {
   format         = "qcow2"
 }
 
+resource "libvirt_volume" "additional_disks" {
+  for_each = { for disk in var.additional_disks : disk.name => disk }
+
+  name   = "${var.vm_name}-${each.value.name}.qcow2"
+  pool   = var.pool_name
+  size   = each.value.size
+  format = "qcow2"
+}
+
 resource "libvirt_cloudinit_disk" "init" {
   name = "${var.vm_name}-cloudinit.iso"
   pool = var.pool_name
@@ -41,6 +50,13 @@ resource "libvirt_domain" "vm" {
 
   disk {
     volume_id = libvirt_volume.main_disk.id
+  }
+
+  dynamic "disk" {
+    for_each = libvirt_volume.additional_disks
+    content {
+      volume_id = disk.value.id
+    }
   }
 
   boot_device {
