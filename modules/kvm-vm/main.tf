@@ -50,12 +50,14 @@ resource "libvirt_domain" "vm" {
 
   disk {
     volume_id = libvirt_volume.main_disk.id
+    scsi      = true
   }
 
   dynamic "disk" {
     for_each = libvirt_volume.additional_disks
     content {
       volume_id = disk.value.id
+      scsi      = true
     }
   }
 
